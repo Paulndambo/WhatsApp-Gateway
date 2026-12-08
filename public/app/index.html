@@ -1,0 +1,344 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>WhatsApp Gateway · Dashboard</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body class="booting">
+  <div id="boot" class="boot" aria-hidden="true"><span class="brand-mark large"></span><span class="spinner"></span></div>
+
+  <!-- ============ Auth ============ -->
+  <main id="auth-view" class="auth-layout" hidden>
+    <div class="auth-brand">
+      <a class="brand" href="/"><span class="brand-mark" aria-hidden="true"></span> WhatsApp Gateway</a>
+      <div class="auth-pitch">
+        <h1>Connect WhatsApp to your backends.</h1>
+        <p>Link a sender, then use its instance ID and API key to message your customers.</p>
+        <ol class="feature-list">
+          <li><span class="feature-num">1</span><div><strong>Create an instance</strong><span>One per WhatsApp sender, each with its own API key.</span></div></li>
+          <li><span class="feature-num">2</span><div><strong>Scan the QR code</strong><span>Link it from WhatsApp → Linked devices on your phone.</span></div></li>
+          <li><span class="feature-num">3</span><div><strong>Send via REST</strong><span>A single <code>POST /v1/messages</code> call from any language.</span></div></li>
+        </ol>
+      </div>
+    </div>
+    <div class="auth-panel">
+      <div class="auth-card">
+        <h2 id="auth-title">Welcome back</h2>
+        <p id="auth-subtitle" class="auth-subtitle">Sign in to manage your WhatsApp instances.</p>
+        <form id="auth-form" novalidate>
+          <div class="field">
+            <label for="email">Email address</label>
+            <input id="email" name="email" type="email" autocomplete="email" required maxlength="254" placeholder="you@company.com">
+          </div>
+          <div class="field">
+            <label for="password">Password</label>
+            <div class="input-with-action">
+              <input id="password" name="password" type="password" autocomplete="current-password" required minlength="12" maxlength="128" aria-describedby="password-hint">
+              <button id="toggle-password" type="button" class="icon-button" aria-label="Show password" aria-pressed="false">
+                <svg class="icon eye-open" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>
+                <svg class="icon eye-closed" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3l18 18M10.6 5.1A10.6 10.6 0 0 1 12 5c6.4 0 10 7 10 7a17.7 17.7 0 0 1-3.2 4.2M6.6 6.6C3.8 8.4 2 12 2 12s3.6 7 10 7a9.8 9.8 0 0 0 5.4-1.6M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg>
+              </button>
+            </div>
+            <p id="password-hint" class="hint" hidden>Use at least 12 characters.</p>
+          </div>
+          <p id="auth-error" class="error" role="alert" hidden></p>
+          <button id="auth-submit" type="submit" class="primary block">Sign in</button>
+        </form>
+        <p class="auth-switch"><span id="auth-switch-copy">New here?</span> <button id="auth-toggle" type="button" class="text-button">Create an account</button></p>
+      </div>
+    </div>
+  </main>
+
+  <!-- ============ Dashboard ============ -->
+  <div id="dashboard" class="dashboard" hidden>
+    <aside id="sidebar" class="sidebar" aria-label="Workspace">
+      <div class="sidebar-top">
+        <a class="brand" href="/"><span class="brand-mark" aria-hidden="true"></span> WhatsApp Gateway</a>
+        <button id="menu-toggle" type="button" class="icon-button menu-toggle" aria-expanded="false" aria-controls="sidebar-body" aria-label="Toggle menu">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+        </button>
+      </div>
+      <div id="sidebar-body" class="sidebar-body">
+        <div class="instance-menu">
+          <div class="sidebar-section-head">
+            <h2>Instances <span id="instance-count" class="count"></span></h2>
+          </div>
+          <input id="instance-filter" class="sidebar-search" type="search" placeholder="Filter instances…" aria-label="Filter instances" hidden>
+          <nav id="instance-list" aria-label="WhatsApp instances"></nav>
+          <button type="button" class="ghost-light" data-create>
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg> New instance
+          </button>
+        </div>
+        <div class="account">
+          <span class="avatar" id="account-avatar" aria-hidden="true"></span>
+          <span id="account-email" class="account-email"></span>
+          <button id="logout" type="button" class="icon-button light" aria-label="Sign out" title="Sign out">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 17l5-5-5-5M15 12H3"/></svg>
+          </button>
+        </div>
+      </div>
+    </aside>
+
+    <main class="workspace">
+      <div id="dashboard-error" class="banner" role="alert" hidden></div>
+
+      <section id="empty-state" class="empty-state" hidden>
+        <div class="empty-illustration" aria-hidden="true">
+          <svg viewBox="0 0 24 24"><path d="M5 5h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-8l-5 4v-4H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z"/><path d="M12 8v6M9 11h6"/></svg>
+        </div>
+        <h1>Create your first instance</h1>
+        <p>Each instance links one WhatsApp sender and gives your backend its own API key. It only takes a minute.</p>
+        <button type="button" class="primary" data-create>Create instance</button>
+      </section>
+
+      <div id="instance-view" hidden>
+        <header class="instance-header">
+          <div class="instance-title">
+            <div class="instance-name-row">
+              <h1 id="instance-name"></h1>
+              <span id="instance-status" class="status" role="status"></span>
+            </div>
+            <div class="instance-id">
+              <span>Instance ID</span>
+              <code id="instance-id"></code>
+              <button id="copy-id" type="button" class="small-button" data-copy-label="Copy">Copy</button>
+            </div>
+          </div>
+        </header>
+
+        <ol id="setup-steps" class="steps" aria-label="Setup progress">
+          <li data-step="create"><span class="step-dot"></span><span>Create instance</span></li>
+          <li data-step="link"><span class="step-dot"></span><span>Link WhatsApp</span></li>
+          <li data-step="send"><span class="step-dot"></span><span>Send a message</span></li>
+        </ol>
+
+        <div id="key-result" class="key-result" hidden>
+          <div class="key-warning">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 2 20h20L12 3Z"/><path d="M12 10v4M12 17h.01"/></svg>
+            <span><strong>Copy your API key now.</strong> For security it won't be shown again.</span>
+          </div>
+          <label for="api-key">API key</label>
+          <div class="copy-field">
+            <input id="api-key" type="password" readonly spellcheck="false">
+            <button id="reveal-key" class="small-button" type="button" aria-pressed="false">Show</button>
+            <button id="copy-key" class="small-button" type="button" data-copy-label="Copy">Copy</button>
+          </div>
+          <button id="dismiss-key" type="button" class="text-button">I've saved it</button>
+        </div>
+
+        <div class="view-tabs" role="tablist" aria-label="Instance sections">
+          <button id="tab-overview" type="button" role="tab" data-tab="overview" aria-controls="panel-overview" aria-selected="true">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+            Overview
+          </button>
+          <button id="tab-api" type="button" role="tab" data-tab="api" aria-controls="panel-api" aria-selected="false" tabindex="-1">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m8 9-4 3 4 3M16 9l4 3-4 3M13 6l-2 12"/></svg>
+            API &amp; Code
+          </button>
+          <button id="tab-webhooks" type="button" role="tab" data-tab="webhooks" aria-controls="panel-webhooks" aria-selected="false" tabindex="-1">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="12" r="2"/><circle cx="18" cy="6" r="2"/><circle cx="18" cy="18" r="2"/><path d="m8 11 8-4m-8 6 8 4"/></svg>
+            Webhooks
+            <span id="webhook-tab-dot" class="tab-dot" hidden aria-hidden="true"></span>
+          </button>
+        </div>
+
+        <!-- Tab 1: Overview -->
+        <div id="panel-overview" class="tab-panel" role="tabpanel" aria-labelledby="tab-overview" data-panel="overview">
+          <section class="card connection-card" aria-labelledby="connection-title">
+            <div class="card-head-row">
+              <div class="card-head">
+                <span class="card-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/></svg></span>
+                <div>
+                  <h2 id="connection-title">WhatsApp connection</h2>
+                </div>
+              </div>
+              <button id="connect" class="primary" type="button">Connect WhatsApp</button>
+            </div>
+            <div id="connection-state" class="connection-state">
+              <span id="connection-visual" class="connection-visual" aria-hidden="true"></span>
+              <p id="connection-copy"></p>
+            </div>
+            <div id="pairing" class="pairing" hidden>
+              <figure id="qr-wrap" class="qr-frame">
+                <img id="pairing-qr" width="240" height="240" alt="WhatsApp pairing QR code" hidden>
+                <span id="qr-loading" class="qr-loading"><span class="spinner"></span>Generating code…</span>
+              </figure>
+              <div class="pairing-guide">
+                <ol class="pairing-steps">
+                  <li>Open <strong>WhatsApp</strong> on your phone</li>
+                  <li>Tap <strong>Settings</strong> → <strong>Linked devices</strong></li>
+                  <li>Tap <strong>Link a device</strong> and scan this code</li>
+                </ol>
+                <p class="hint">The code refreshes automatically.</p>
+              </div>
+            </div>
+          </section>
+
+          <section class="card message-card" aria-labelledby="test-title">
+            <div class="card-head-row">
+              <div class="card-head">
+                <span class="card-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M22 2 11 13M22 2l-7 20-4-9-9-4 20-7Z"/></svg></span>
+                <div>
+                  <h2 id="test-title">Send a test message</h2>
+                </div>
+              </div>
+            </div>
+            <p id="test-hint" class="inline-note">Connect WhatsApp above to enable sending.</p>
+            <form id="test-form">
+              <fieldset id="test-fields" disabled>
+                <div class="form-row">
+                  <div class="field">
+                    <label for="test-to">Recipient phone number</label>
+                    <input id="test-to" name="to" type="tel" required placeholder="+254712345678" pattern="\+?[1-9][0-9]{6,14}" aria-describedby="to-hint" autocomplete="off">
+                    <p id="to-hint" class="hint">Include country code, e.g. +254…</p>
+                  </div>
+                  <div class="field">
+                    <label for="test-file">Attachment <span class="label-optional">Optional</span></label>
+                    <div id="file-picker" class="file-picker">
+                      <input id="test-file" name="file" type="file" accept=".jpg,.jpeg,.png,.pdf,.docx,.xlsx,.pptx,.txt,.csv" aria-describedby="file-hint">
+                      <div class="file-picker-inner">
+                        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m21.4 11.1-9.2 9.2a6 6 0 0 1-8.5-8.5l9.2-9.2a4 4 0 0 1 5.7 5.7l-9.2 9.2a2 2 0 0 1-2.8-2.8l8.5-8.5"/></svg>
+                        <span id="file-picker-label" class="file-picker-label">Choose a file…</span>
+                      </div>
+                      <button id="remove-test-file" type="button" class="icon-button file-remove" aria-label="Remove attachment" title="Remove attachment" hidden>
+                        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+                      </button>
+                    </div>
+                    <p id="file-hint" class="hint">JPG, PNG, PDF, Office, TXT or CSV · up to 10 MiB</p>
+                  </div>
+                </div>
+                <div class="field">
+                  <label for="test-text"><span id="test-text-label">Message</span> <span id="char-count" class="char-count" aria-hidden="true">0 / 4,096</span></label>
+                  <textarea id="test-text" name="text" required maxlength="4096" rows="3" placeholder="Type your message"></textarea>
+                </div>
+                <div class="form-footer">
+                  <button class="primary" type="submit">
+                    <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M22 2 11 13M22 2l-7 20-4-9-9-4 20-7Z"/></svg>
+                    Send message
+                  </button>
+                  <span class="shortcut-hint"><kbd>Ctrl</kbd> + <kbd>Enter</kbd> to send</span>
+                </div>
+              </fieldset>
+              <p id="test-result" class="success" role="status" hidden></p>
+            </form>
+          </section>
+        </div>
+
+        <!-- Tab 2: API & Code -->
+        <div id="panel-api" class="tab-panel" role="tabpanel" aria-labelledby="tab-api" data-panel="api" hidden>
+          <section class="card" aria-labelledby="credentials-title">
+            <div class="card-head">
+              <span class="card-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M17 6l3 3M15 8l2 2"/></svg></span>
+              <h2 id="credentials-title">Credentials</h2>
+            </div>
+            <p>Authenticate requests with your API key as a bearer token and include the instance ID in every send call.</p>
+            <div class="kv-list">
+              <div class="kv-row">
+                <div class="kv-meta">
+                  <span class="kv-label">Instance ID</span>
+                  <code id="api-instance-id" class="kv-value"></code>
+                </div>
+                <button id="copy-api-id" type="button" class="secondary small-btn" data-copy-label="Copy ID">Copy ID</button>
+              </div>
+              <div class="kv-row">
+                <div class="kv-meta">
+                  <span class="kv-label">API key</span>
+                  <span class="kv-desc">Only shown once when created or rotated. Rotating invalidates the previous key immediately.</span>
+                </div>
+                <button id="rotate" class="secondary small-btn" type="button">
+                  <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.3-4.9L4 8M4 4v4h4M4 13a8 8 0 0 0 14.3 4.9L20 16M20 20v-4h-4"/></svg>
+                  Rotate key
+                </button>
+              </div>
+            </div>
+          </section>
+
+          <section class="card" aria-labelledby="api-title">
+            <div class="card-head-row">
+              <div class="card-head">
+                <span class="card-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m8 9-4 3 4 3M16 9l4 3-4 3M13 6l-2 12"/></svg></span>
+                <h2 id="api-title">Quickstart examples</h2>
+              </div>
+              <div class="request-types" role="group" aria-label="API request type">
+                <button type="button" data-request-type="text" aria-pressed="true">Text message</button>
+                <button type="button" data-request-type="attachment" aria-pressed="false">With attachment</button>
+              </div>
+            </div>
+            <div class="code-block">
+              <div class="code-tabs" role="tablist" aria-label="Code example language">
+                <button type="button" role="tab" data-lang="curl" aria-selected="true">cURL</button>
+                <button type="button" role="tab" data-lang="powershell" aria-selected="false">PowerShell</button>
+                <button type="button" role="tab" data-lang="node" aria-selected="false">Node.js</button>
+                <button type="button" role="tab" data-lang="python" aria-selected="false">Python</button>
+                <button id="copy-snippet" type="button" class="small-button code-copy" data-copy-label="Copy">Copy</button>
+              </div>
+              <pre id="api-example" class="code" tabindex="0" role="tabpanel"><code id="api-snippet"></code></pre>
+            </div>
+          </section>
+        </div>
+
+        <!-- Tab 3: Webhooks -->
+        <div id="panel-webhooks" class="tab-panel" role="tabpanel" aria-labelledby="tab-webhooks" data-panel="webhooks" hidden>
+          <section class="card webhook-card" aria-labelledby="webhook-title">
+            <div class="card-head-row">
+              <div class="card-head">
+                <span class="card-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="6" cy="12" r="2"/><circle cx="18" cy="6" r="2"/><circle cx="18" cy="18" r="2"/><path d="m8 11 8-4m-8 6 8 4"/></svg></span>
+                <h2 id="webhook-title">Delivery webhook</h2>
+              </div>
+              <span id="webhook-status-badge" class="status" data-state="unpaired">Not configured</span>
+            </div>
+            <p>Receive signed HTTP POST notifications when WhatsApp confirms a message from this instance was delivered.</p>
+            <form id="webhook-form">
+              <div class="field">
+                <label for="webhook-url">Endpoint URL</label>
+                <input id="webhook-url" name="url" type="url" required maxlength="2048" autocomplete="off" spellcheck="false" placeholder="https://your-backend.com/webhooks/whatsapp" aria-describedby="webhook-hint">
+                <p id="webhook-hint" class="hint">Use a public HTTPS endpoint on port 443.</p>
+                <p id="webhook-replace-note" class="hint note-warn" hidden>Changing the URL generates a new signing secret and clears queued notifications.</p>
+              </div>
+              <div class="webhook-actions">
+                <button id="save-webhook" type="submit" class="primary">Save webhook URL</button>
+                <button id="copy-webhook-secret" type="button" class="secondary" hidden>
+                  <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                  Copy signing secret
+                </button>
+              </div>
+            </form>
+            <div id="webhook-secret-fallback" class="field" hidden>
+              <label for="webhook-secret">Signing secret</label>
+              <div class="copy-field">
+                <input id="webhook-secret" readonly autocomplete="off" spellcheck="false">
+                <button id="hide-webhook-secret" type="button" class="small-button">Hide</button>
+              </div>
+            </div>
+          </section>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <dialog id="create-dialog" aria-labelledby="create-title">
+    <h2 id="create-title">New instance</h2>
+    <p>Give it a name you'll recognise, like the team or number it sends from.</p>
+    <form id="create-form">
+      <div class="field">
+        <label for="create-name">Instance name</label>
+        <input id="create-name" name="name" required maxlength="80" placeholder="Customer support" autofocus autocomplete="off">
+      </div>
+      <p id="create-error" class="error" role="alert" hidden></p>
+      <div class="dialog-actions"><button id="cancel-create" type="button" class="secondary">Cancel</button><button type="submit" class="primary">Create instance</button></div>
+    </form>
+  </dialog>
+  <dialog id="rotate-dialog" aria-labelledby="rotate-title">
+    <h2 id="rotate-title">Rotate API key?</h2>
+    <p>The current key will stop working <strong>immediately</strong>. Update any backend that uses it.</p>
+    <div class="dialog-actions"><button id="cancel-rotate" type="button" class="secondary">Cancel</button><button id="confirm-rotate" type="button" class="danger">Rotate key</button></div>
+  </dialog>
+
+  <div id="toasts" class="toasts" aria-live="polite" aria-atomic="false"></div>
+</body>
+</html>
