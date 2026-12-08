@@ -26,7 +26,7 @@ export function openStore(path) {
     );
     CREATE TABLE IF NOT EXISTS message_delivery (
       instance_id TEXT NOT NULL REFERENCES instances(id), message_id TEXT NOT NULL,
-      auth_id TEXT NOT NULL, status TEXT NOT NULL, updated_at TEXT NOT NULL, delivery_confirmed_at TEXT,
+      auth_id TEXT NOT NULL, status TEXT NOT NULL, updated_at TEXT NOT NULL, delivery_confirmed_at TEXT, details TEXT,
       PRIMARY KEY (instance_id, message_id)
     );
     CREATE TABLE IF NOT EXISTS instance_webhooks (
@@ -38,9 +38,13 @@ export function openStore(path) {
     );
     CREATE INDEX IF NOT EXISTS instances_owner ON instances(owner_id);
     CREATE INDEX IF NOT EXISTS sessions_expiration ON sessions(expires_at);
+    CREATE INDEX IF NOT EXISTS message_delivery_instance ON message_delivery(instance_id);
     CREATE INDEX IF NOT EXISTS webhook_outbox_due ON webhook_outbox(next_attempt_at);
     CREATE INDEX IF NOT EXISTS webhook_outbox_instance ON webhook_outbox(instance_id);
   `);
+  if (!db.pragma('table_info(message_delivery)').some(({ name }) => name === 'details')) {
+    db.exec('ALTER TABLE message_delivery ADD COLUMN details TEXT');
+  }
 
   const userByEmail = db.prepare('SELECT id, email, password_hash FROM users WHERE email = ?');
   const userBySession = db.prepare(`
@@ -50,8 +54,8 @@ export function openStore(path) {
   const instanceFields = 'id, name, auth_id AS authId, paired';
   const ownedInstance = db.prepare(`SELECT ${instanceFields} FROM instances WHERE id = ? AND owner_id = ?`);
   const trackMessage = db.prepare(`
-    INSERT INTO message_delivery (instance_id, auth_id, message_id, status, updated_at)
-    SELECT id, auth_id, ?, 'pending', ? FROM instances WHERE id = ?
+    INSERT INTO message_delivery (instance_id, auth_id, message_id, status, updated_at, details)
+    SELECT id, auth_id, ?, 'pending', ?, ? FROM instances WHERE id = ?
   `);
   const finishMessage = db.prepare(`
     UPDATE message_delivery SET status = ?, updated_at = ?
@@ -70,6 +74,11 @@ export function openStore(path) {
     SELECT instance_id AS instanceId, message_id AS messageId, status,
       updated_at AS updatedAt, delivery_confirmed_at AS deliveryConfirmedAt
     FROM message_delivery WHERE instance_id = ? AND message_id = ?
+  `);
+  const messageHistory = db.prepare(`
+    SELECT rowid AS cursor, message_id AS messageId, status, updated_at AS updatedAt,
+      delivery_confirmed_at AS deliveryConfirmedAt, details
+    FROM message_delivery WHERE instance_id = ? AND rowid < ? ORDER BY rowid DESC LIMIT ?
   `);
   const queueWebhook = db.prepare(`
     INSERT INTO webhook_outbox (id, instance_id, payload, next_attempt_at)
@@ -147,8 +156,10 @@ export function openStore(path) {
     ownedInstances: (ownerId) => ownedInstances.all(ownerId),
     pairedInstances: () => db.prepare(`SELECT ${instanceFields} FROM instances WHERE paired = 1`).all(),
     instanceByKey: (token) => db.prepare(`SELECT ${instanceFields} FROM instances WHERE api_key_hash = ?`).get(digest(token)),
-    trackMessage(instanceId, messageId) {
-      const result = trackMessage.run(messageId, new Date().toISOString(), instanceId);
+    trackMessage(instanceId, messageId, details) {
+      const createdAt = new Date().toISOString();
+      const metadata = details ? JSON.stringify({ ...details, createdAt }) : null;
+      const result = trackMessage.run(messageId, createdAt, metadata, instanceId);
       if (!result.changes) throw new Error('Cannot track a message for a missing instance');
     },
     finishMessage(instanceId, messageId, status) {
@@ -156,6 +167,15 @@ export function openStore(path) {
     },
     updateDelivery: applyDelivery,
     messageDelivery: (instanceId, messageId) => messageDelivery.get(instanceId, messageId),
+    messageHistory(instanceId, before) {
+      const pageSize = 25;
+      const rows = messageHistory.all(instanceId, before, pageSize + 1);
+      const nextCursor = rows.length > pageSize ? rows[pageSize - 1].cursor : null;
+      const messages = rows.slice(0, pageSize).map(({ cursor, details, ...message }) => (
+        { ...message, details: details ? JSON.parse(details) : null }
+      ));
+      return { messages, nextCursor };
+    },
     readWebhook: (instanceId) => readWebhook.get(instanceId),
     readWebhookSecret: (instanceId) => readWebhookSecret.get(instanceId)?.secret,
     replaceWebhook(instanceId, url) {

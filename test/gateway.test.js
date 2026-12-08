@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { WAMessageStatus } from '@whiskeysockets/baileys';
+import Database from 'better-sqlite3';
 import pino from 'pino';
 import { createApi } from '../src/api.js';
 import { watchDeliveryReceipts } from '../src/delivery-receipts.js';
@@ -142,6 +143,9 @@ test('delivery lookup records WhatsApp receipts without confusing submission, te
   const user = store.createUser('delivery@example.com', 'unused');
   const first = store.createInstance(user.id, 'Sender');
   const other = store.createInstance(user.id, 'Another instance');
+  const external = store.createUser('other-delivery@example.com', 'unused');
+  const ownerSession = store.createSession(user.id, 60000);
+  const externalSession = store.createSession(external.id, 60000);
   store.replaceWebhook(first.id, 'https://backend.example.com/whatsapp');
   await instances.connect(store.instanceByKey(first.apiKey));
   const [socket] = sockets;
@@ -163,6 +167,8 @@ test('delivery lookup records WhatsApp receipts without confusing submission, te
   });
   const lookup = (messageId, key = first.apiKey) => fetch(`${base}/${messageId}/status`, { headers: headers(key) });
   const update = (id, status, fromMe = true) => socket.events.emit('messages.update', [{ key: { id, fromMe }, update: { status } }]);
+  const dashboardHistory = new URL(`/dashboard-api/instances/${first.id}/history`, base);
+  const history = (session, query = '') => fetch(dashboardHistory.href + query, { headers: { Cookie: `whatsapp_session=${session}` } });
 
   const submitted = await send();
   assert.equal(submitted.status, 202);
@@ -195,6 +201,19 @@ test('delivery lookup records WhatsApp receipts without confusing submission, te
   assert.equal(read.status, 'read');
   assert.equal(read.delivered, true);
   assert.equal(read.deliveryConfirmedAt, delivered.deliveryConfirmedAt);
+  assert.equal((await fetch(dashboardHistory)).status, 401);
+  assert.equal((await history(externalSession)).status, 404);
+  assert.equal((await history(ownerSession, '?before=invalid')).status, 400);
+  const historyPage = await (await history(ownerSession)).json();
+  assert.equal(historyPage.nextCursor, null);
+  assert.equal(historyPage.messages.length, 1);
+  const [listed] = historyPage.messages;
+  assert.equal(listed.messageId, messageId);
+  assert.equal(listed.status, 'read');
+  assert.equal(listed.deliveryConfirmedAt, read.deliveryConfirmedAt);
+  assert.equal(listed.details.recipient, '+254712345678');
+  assert.equal(listed.details.text, 'Delivery test');
+  assert.ok(Number.isFinite(Date.parse(listed.details.createdAt)));
   const [event] = store.pendingWebhooks(Date.now(), 10);
   assert.ok(event);
   assert.equal(JSON.parse(event.payload).data.messageId, messageId);
@@ -310,6 +329,11 @@ test('multipart sends only supported images and documents for the authenticated 
   sockets[0].events.emit('messages.update', [{ key: { id: 'message-1', fromMe: true }, update: { status: WAMessageStatus.DELIVERY_ACK } }]);
   const attachmentStatus = await fetch(new URL('/v1/messages/message-1/status', url), { headers: { Authorization: `Bearer ${first.apiKey}` } });
   assert.equal((await attachmentStatus.json()).delivered, true);
+  const [attachmentHistory] = store.messageHistory(first.id, Number.MAX_SAFE_INTEGER).messages;
+  assert.equal(attachmentHistory.details.kind, 'image');
+  assert.equal(attachmentHistory.details.fileName, 'photo.png');
+  assert.equal(attachmentHistory.details.text, 'Your order is ready');
+  assert.equal(attachmentHistory.status, 'delivered');
 
   await post(form([file(pdf, 'invoice.pdf', 'application/pdf')]), 202);
   assert.deepEqual(sends[1].document, pdf);
@@ -355,4 +379,41 @@ test('multipart sends only supported images and documents for the authenticated 
   assert.deepEqual(sends[3].document, pdf);
   assert.equal(sends[3].fileName, 'dashboard.pdf');
   assert.equal(sends.length, 4);
+});
+
+test('history upgrades existing delivery records and paginates only the selected instance', async () => {
+  const folder = await mkdtemp(join(tmpdir(), 'whatsapp-history-test-'));
+  const path = join(folder, 'gateway.sqlite');
+  let store = openStore(path);
+  try {
+    const owner = store.createUser('history@example.com', 'unused');
+    const first = store.createInstance(owner.id, 'First');
+    const second = store.createInstance(owner.id, 'Second');
+    store.trackMessage(first.id, 'legacy');
+    store.finishMessage(first.id, 'legacy', 'submitted');
+    store.close();
+    const oldSchema = new Database(path);
+    try {
+      oldSchema.exec('ALTER TABLE message_delivery DROP COLUMN details');
+    } finally {
+      oldSchema.close();
+    }
+    store = openStore(path);
+    for (let index = 1; index <= 27; index++) {
+      store.trackMessage(first.id, `message-${index}`, { text: `Text ${index}` });
+      store.trackMessage(second.id, `separate-${index}`, { text: 'Another instance' });
+    }
+    const firstPage = store.messageHistory(first.id, Number.MAX_SAFE_INTEGER);
+    const secondPage = store.messageHistory(first.id, firstPage.nextCursor);
+    assert.equal(firstPage.messages.length, 25);
+    assert.equal(firstPage.messages[0].messageId, 'message-27');
+    assert.equal(firstPage.messages.at(-1).messageId, 'message-3');
+    assert.equal(secondPage.nextCursor, null);
+    assert.deepEqual(secondPage.messages.map(({ messageId }) => messageId), ['message-2', 'message-1', 'legacy']);
+    assert.equal(secondPage.messages.at(-1).details, null);
+    assert.equal(secondPage.messages.at(-1).status, 'submitted');
+  } finally {
+    if (store) store.close();
+    await rm(folder, { recursive: true, force: true });
+  }
 });

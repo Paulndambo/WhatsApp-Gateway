@@ -76,9 +76,9 @@ export function createApi({ store, instances, logger, secureCookies }) {
   });
   app.get('/health', (_req, res) => res.json({ status: 'ok' }));
 
-  async function submitMessage(res, number, content) {
+  async function submitMessage(res, number, content, fileName) {
     const { id } = res.locals.instance;
-    const messageId = await instances.sendMessage(id, number, content);
+    const messageId = await instances.sendMessage(id, number, content, fileName);
     logger.info({ instanceId: id, messageId }, 'Submitted WhatsApp message');
     res.status(202).json({ instanceId: id, messageId, status: 'submitted' });
   }
@@ -140,8 +140,8 @@ export function createApi({ store, instances, logger, secureCookies }) {
       await parseAttachment(req, res);
       authorizeInstance();
       const number = readRecipient(req.body.to);
-      const content = await attachmentContent(req.file, req.body.caption);
-      await submitMessage(res, number, content);
+      const { content, fileName } = await attachmentContent(req.file, req.body.caption);
+      await submitMessage(res, number, content, fileName);
     } finally {
       activeAttachmentRequests--;
     }
@@ -220,6 +220,19 @@ export function createApi({ store, instances, logger, secureCookies }) {
     res.locals.instance = instance;
     return instance;
   }
+
+  dashboard.get('/instances/:id/history', (req, res) => {
+    const { id } = requireOwner(req.params.id, res);
+    const cursor = req.query.before;
+    let before = Number.MAX_SAFE_INTEGER;
+    if (cursor !== undefined) {
+      before = Number(cursor);
+      if (typeof cursor !== 'string' || !/^\d+$/.test(cursor) || !Number.isSafeInteger(before) || before < 1) {
+        throw new ApiError(400, 'invalid_history_cursor', 'Use the nextCursor returned by message history.');
+      }
+    }
+    res.json(store.messageHistory(id, before));
+  });
 
   dashboard.post('/instances/:id/connect', async (req, res) => {
     const instance = requireOwner(req.params.id, res);

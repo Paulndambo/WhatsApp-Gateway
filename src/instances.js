@@ -77,7 +77,7 @@ export function createInstances({ store, dataDir, logger, connectWhatsApp = crea
       return { id, name, status };
     },
     pairingCode: (id) => connections.get(id)?.pairingCode,
-    async sendMessage(id, number, content) {
+    async sendMessage(id, number, content, fileName) {
       const connection = connections.get(id);
       if (!connection || closing) {
         throw new ApiError(503, 'whatsapp_unavailable', 'Connect this instance in the dashboard before sending.');
@@ -85,7 +85,12 @@ export function createInstances({ store, dataDir, logger, connectWhatsApp = crea
       let messageId;
       try {
         messageId = await connection.sendMessage(number, content, (preparedId) => {
-          store.trackMessage(id, preparedId);
+          store.trackMessage(id, preparedId, {
+            recipient: `+${number}`,
+            kind: content.image ? 'image' : content.document ? 'document' : 'text',
+            text: content.text ?? content.caption ?? null,
+            fileName: fileName ?? null,
+          });
           messageId = preparedId;
         });
       } catch (error) {

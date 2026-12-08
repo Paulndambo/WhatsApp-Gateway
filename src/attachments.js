@@ -73,7 +73,7 @@ export async function attachmentContent(file, caption) {
     if (textMime && !detected) {
       const text = new TextDecoder('utf-8', { fatal: true }).decode(buffer);
       if (!/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/.test(text)) {
-        return { document: buffer, mimetype: textMime, fileName, caption };
+        return { content: { document: buffer, mimetype: textMime, fileName, caption }, fileName };
       }
     }
   } catch {
@@ -81,8 +81,10 @@ export async function attachmentContent(file, caption) {
   }
   if (!binaryMime || detected?.mime !== binaryMime) throw unsupportedAttachment();
 
-  if (binaryMime.startsWith('image/')) return { image: buffer, mimetype: binaryMime, caption };
-  return { document: buffer, mimetype: binaryMime, fileName, caption };
+  const content = binaryMime.startsWith('image/')
+    ? { image: buffer, mimetype: binaryMime, caption }
+    : { document: buffer, mimetype: binaryMime, fileName, caption };
+  return { content, fileName };
 }
 
 function unsupportedAttachment() {

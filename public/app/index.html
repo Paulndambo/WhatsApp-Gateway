@@ -145,6 +145,10 @@
             Webhooks
             <span id="webhook-tab-dot" class="tab-dot" hidden aria-hidden="true"></span>
           </button>
+          <button id="tab-history" type="button" role="tab" data-tab="history" aria-controls="panel-history" aria-selected="false" tabindex="-1">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4v5h5M3.6 9a9 9 0 1 1 .5 7M12 7v5l3 2"/></svg>
+            History
+          </button>
         </div>
 
         <!-- Tab 1: Overview -->
@@ -316,6 +320,32 @@
               </div>
             </div>
           </section>
+        </div>
+
+        <div id="panel-history" class="tab-panel" role="tabpanel" aria-labelledby="tab-history" data-panel="history" hidden>
+          <section class="card" aria-labelledby="history-title">
+            <div class="card-head-row">
+              <h2 id="history-title">Message history</h2>
+              <button id="refresh-history" type="button" class="secondary">Refresh</button>
+            </div>
+            <p id="history-notice" class="inline-note" role="status" hidden></p>
+            <p id="history-error" class="error" role="alert" hidden></p>
+            <div id="history-results" hidden>
+              <div class="history-grid history-headings" aria-hidden="true">
+                <span>Sent</span><span>Recipient</span><span>Message</span><span>Delivery status</span>
+              </div>
+              <ul id="history-list" class="history-list" aria-label="Messages sent from this instance"></ul>
+            </div>
+            <button id="load-older-messages" class="secondary" type="button" hidden>Load older messages</button>
+          </section>
+          <template id="history-row">
+            <li class="history-grid history-entry">
+              <div class="history-sent"></div>
+              <div class="history-recipient"></div>
+              <div class="history-message"><span class="history-file"></span><p class="history-text"></p><code class="history-id"></code></div>
+              <div class="history-delivery"><span class="status history-status"></span><time class="history-confirmed"></time></div>
+            </li>
+          </template>
         </div>
       </div>
     </main>

@@ -12,6 +12,15 @@ Use Node.js 24 LTS. From the project folder, run `npm ci` and `npm start`, then 
 
 Create another instance for each additional WhatsApp sender you want to manage. Each instance has a private QR code and its own API key. Rotating a key immediately invalidates the old one.
 
+## Run with Docker
+
+```powershell
+docker build -t whatsapp-gateway .
+docker run -d --name whatsapp-gateway -p 127.0.0.1:3000:3000 --mount source=whatsapp-gateway-data,target=/app/data whatsapp-gateway
+```
+
+Open [the dashboard](http://127.0.0.1:3000/app/). Reuse the `whatsapp-gateway-data` volume when replacing the container so accounts, paired sessions, message history, and queued webhooks persist. This command binds the host port to localhost. If port 3000 is already in use, publish a different host port such as `127.0.0.1:3001:3000`.
+
 ## Send from a backend
 
 Use the full international recipient number as a string, with an optional leading `+`. Include the instance ID from the dashboard with every send. Text accepts up to 4096 UTF-16 code units.
@@ -65,6 +74,8 @@ curl.exe --request POST 'http://127.0.0.1:3000/v1/messages/attachments' `
 ```
 
 ## Check message delivery
+
+In the dashboard, select an instance and open **History** to see messages sent through the API or dashboard. The newest messages appear first. Use **Refresh** to fetch current delivery statuses and **Load older messages** to page back. The gateway stores text, captions, recipient numbers, and attachment names for new messages. Attachment files are omitted from history. Previously tracked messages show their message IDs and delivery status where available.
 
 Save the `messageId` returned when you send a text or attachment. Use the same instance API key to poll `GET /v1/messages/{messageId}/status`.
 

@@ -136,6 +136,7 @@ let snippetSignature;
 let renderedWebhook;
 let filterQuery = '';
 let activeTab = 'overview';
+let historyView;
 
 /* ---------- Storage helpers (never let storage errors break the UI) ---------- */
 const storage = {
@@ -146,7 +147,7 @@ const sentIds = new Set((() => {
   try { return JSON.parse(storage.get(SENT_KEY) ?? '[]'); } catch { return []; }
 })());
 const savedTab = storage.get(TAB_KEY);
-if (savedTab === 'overview' || savedTab === 'api' || savedTab === 'webhooks') activeTab = savedTab;
+if (['overview', 'api', 'webhooks', 'history'].includes(savedTab)) activeTab = savedTab;
 
 /* ---------- Networking ---------- */
 async function request(path, body) {
@@ -241,6 +242,7 @@ function showAuth() {
   webhookForm.reset();
   renderedWebhook = undefined;
   showWebhookSecret();
+  clearHistory();
   byId('api-key').value = '';
   setQr(null);
   setAuthMode(false);
@@ -421,6 +423,11 @@ function setActiveTab(name) {
   for (const panel of document.querySelectorAll('.tab-panel')) {
     panel.hidden = panel.dataset.panel !== name;
   }
+  if (name !== 'history') clearHistory();
+  else if (selectedId && historyView?.id !== selectedId) {
+    historyView = { id: selectedId, messages: [], nextCursor: null, loaded: false };
+    void loadHistory();
+  }
 }
 
 function render() {
@@ -432,6 +439,7 @@ function render() {
   if (!instance) {
     renderedWebhook = undefined;
     showWebhookSecret();
+    clearHistory();
     document.title = 'WhatsApp Gateway';
     return;
   }
@@ -477,6 +485,98 @@ function render() {
   renderWebhook(instance);
   setActiveTab(activeTab);
 }
+
+/* ---------- Message history ---------- */
+const historyDates = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+const deliveryLabels = {
+  pending: 'Pending', submitted: 'Submitted', delivered: 'Delivered', read: 'Read', failed: 'Failed', unknown: 'Unconfirmed',
+};
+
+function renderHistoryRow({ messageId, status, details, deliveryConfirmedAt }) {
+  const row = byId('history-row').content.firstElementChild.cloneNode(true);
+  const sent = row.querySelector('.history-sent');
+  if (details?.createdAt) {
+    const time = document.createElement('time');
+    time.dateTime = details.createdAt;
+    time.textContent = historyDates.format(new Date(details.createdAt));
+    sent.append(time);
+  } else {
+    sent.textContent = 'Date unavailable';
+  }
+  row.querySelector('.history-recipient').textContent = details?.recipient ?? 'Recipient unavailable';
+  const file = row.querySelector('.history-file');
+  file.textContent = details?.fileName ?? '';
+  file.hidden = !file.textContent;
+  const text = row.querySelector('.history-text');
+  text.textContent = details ? details.text ?? '' : 'Details unavailable for this message.';
+  text.hidden = !text.textContent;
+  row.querySelector('.history-id').textContent = messageId;
+  const badge = row.querySelector('.history-status');
+  badge.textContent = deliveryLabels[status] ?? status;
+  badge.dataset.state = status;
+  const confirmed = row.querySelector('.history-confirmed');
+  if (deliveryConfirmedAt) {
+    confirmed.dateTime = deliveryConfirmedAt;
+    confirmed.textContent = historyDates.format(new Date(deliveryConfirmedAt));
+    confirmed.title = 'Delivery confirmed';
+  } else {
+    confirmed.hidden = true;
+  }
+  return row;
+}
+
+function renderHistory() {
+  const view = historyView;
+  const messages = view?.messages ?? [];
+  byId('history-list').replaceChildren(...messages.map(renderHistoryRow));
+  byId('history-results').hidden = messages.length === 0;
+  byId('refresh-history').disabled = Boolean(view?.loading);
+  const older = byId('load-older-messages');
+  older.hidden = !view?.nextCursor;
+  older.disabled = Boolean(view?.loading);
+  feedback('history-error', view?.error ?? '');
+  const notice = view?.loading ? 'Loading message history…'
+    : view?.loaded && !messages.length ? 'No messages sent from this instance yet.' : '';
+  feedback('history-notice', notice);
+}
+
+function clearHistory() {
+  if (!historyView) return;
+  historyView = undefined;
+  renderHistory();
+}
+
+async function loadHistory(older = false) {
+  const view = historyView;
+  if (!view || view.loading || (older && !view.nextCursor)) return;
+  view.loading = true;
+  view.error = '';
+  renderHistory();
+  try {
+    const query = older ? `?before=${view.nextCursor}` : '';
+    const { messages, nextCursor } = await request(`/instances/${view.id}/history${query}`);
+    if (view !== historyView) return;
+    view.messages = older ? [...view.messages, ...messages] : messages;
+    view.nextCursor = nextCursor;
+    view.loaded = true;
+  } catch (error) {
+    if (view !== historyView) return;
+    if (error.code === 'login_required') {
+      showAuth();
+      feedback('auth-error', 'Your session has expired. Please sign in.');
+    } else {
+      view.error = error.message;
+    }
+  } finally {
+    if (view === historyView) {
+      view.loading = false;
+      renderHistory();
+    }
+  }
+}
+
+byId('refresh-history').addEventListener('click', () => void loadHistory());
+byId('load-older-messages').addEventListener('click', () => void loadHistory(true));
 
 /* ---------- Auth ---------- */
 function setAuthMode(createAccount) {
